@@ -31,7 +31,7 @@ const fn sequence_len(lead: u8) -> usize {
 /// Iterator over the code points of a byte string.
 ///
 /// A broken sequence (bad continuation byte, overlong form, surrogate, value above U+10FFFF)
-/// yields [`REPLACEMENT`] and consumes one byte. Iteration stops at a NUL byte, as C strings do.
+/// yields [`REPLACEMENT`] and consumes one byte. A NUL byte is a code point like any other.
 #[derive(Debug, Clone)]
 pub struct Codepoints<'a> {
     bytes: &'a [u8],
@@ -53,9 +53,6 @@ impl Iterator for Codepoints<'_> {
 
     fn next(&mut self) -> Option<u32> {
         let lead = *self.bytes.first()?;
-        if lead == 0 {
-            return None;
-        }
         let len = sequence_len(lead);
         if len == 1 {
             self.bytes = &self.bytes[1..];
@@ -189,10 +186,11 @@ mod tests {
     }
 
     #[test]
-    fn stops_at_nul() {
-        let mut codepoints = Codepoints::new(b"ab\0cd");
-        assert_eq!(codepoints.by_ref().collect::<Vec<_>>(), [0x61, 0x62]);
-        assert_eq!(codepoints.rest(), b"\0cd");
+    fn decodes_nul_and_continues() {
+        assert_eq!(decode(b"ab\0cd"), [0x61, 0x62, 0, 0x63, 0x64]);
+        let mut codepoints = Codepoints::new(b"\0x");
+        assert_eq!(codepoints.next(), Some(0));
+        assert_eq!(codepoints.rest(), b"x");
     }
 
     #[test]
