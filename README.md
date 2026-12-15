@@ -16,7 +16,8 @@ composes the names of received files.
 
 - `Codepoints`: a lenient UTF-8 iterator over bytes. A broken sequence (bad continuation byte,
   overlong form, surrogate, value above U+10FFFF) yields `REPLACEMENT` (U+FFFD) and consumes one
-  byte; a NUL byte ends the text, as in C. `rest()` gives the bytes not consumed yet.
+  byte; a NUL byte is decoded as U+0000 and decoding goes on. `rest()` gives the bytes not
+  consumed yet.
 - `normalize_nfc`: composes base letters with the combining marks that follow them, in place, for
   Latin, Greek and Cyrillic, from a table of 782 pairs (`src/nfc_table.rs`, generated once
   from PapyriX). Malformed bytes become `?`; ASCII text is returned untouched.
