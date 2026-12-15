@@ -8,7 +8,7 @@ that reads it decodes it here: [paperust-fonts](https://github.com/paperust/pape
 measures text with it, [paperust-hyphen](https://github.com/paperust/paperust-hyphen) splits words
 into code points, [paperust-layout](https://github.com/paperust/paperust-layout) and
 [paperust-formats](https://github.com/paperust/paperust-formats) decode and compose the words of
-books and guess the language of plain text, [paperust-gfx](https://github.com/paperust/paperust-gfx)
+books and guess the language of plain text, [paperust-gfx](https://github.com/paperust/paperust/tree/main/crates/paperust-gfx)
 shapes the Arabic and Thai text it draws, and [paperust-net](https://github.com/paperust/paperust-net)
 composes the names of received files.
 
@@ -121,7 +121,7 @@ Used by [paperust-fonts](https://github.com/paperust/paperust-fonts),
 [paperust-hyphen](https://github.com/paperust/paperust-hyphen),
 [paperust-layout](https://github.com/paperust/paperust-layout),
 [paperust-formats](https://github.com/paperust/paperust-formats),
-[paperust-gfx](https://github.com/paperust/paperust-gfx) and
+[paperust-gfx](https://github.com/paperust/paperust/tree/main/crates/paperust-gfx) and
 [paperust-net](https://github.com/paperust/paperust-net).
 
 ## Documentation
