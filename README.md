@@ -16,8 +16,8 @@ composes the names of received files.
 
 - `Codepoints`: a lenient UTF-8 iterator over bytes. A broken sequence (bad continuation byte,
   overlong form, surrogate, value above U+10FFFF) yields `REPLACEMENT` (U+FFFD) and consumes one
-  byte; a NUL byte is decoded as U+0000 and decoding goes on. `rest()` gives the bytes not
-  consumed yet.
+  byte. A NUL byte is decoded as U+0000 and decoding goes on, here and in every function of the
+  crate: no text ends at a NUL as a C string would. `rest()` gives the bytes not consumed yet.
 - `normalize_nfc`: composes base letters with the combining marks that follow them, in place, for
   Latin, Greek and Cyrillic, from a table of 782 pairs (`src/nfc_table.rs`, generated once
   from PapyriX). Malformed bytes become `?`; ASCII text is returned untouched.
@@ -40,7 +40,7 @@ composes the names of received files.
 
 - All input is `&[u8]`; no function assumes valid UTF-8. Broken bytes become U+FFFD (`Codepoints`,
   `arabic`, `thai`) or `?` (`normalize_nfc`), never a panic. There is no `unwrap` on input.
-- `normalize_nfc` never makes the text longer than the input; text after a NUL byte is dropped.
+- `normalize_nfc` never makes the text longer than the input.
 - `detect_language` reads at most `LANGUAGE_SAMPLE_BYTES` (4096) bytes.
 - `thai::segment_words` looks at most at `MAX_SEGMENT_TEXT_BYTES` (511) bytes and returns at most
   `MAX_SEGMENTS` (128) segments, the sizes of the static buffers of the PapyriX code it is
@@ -80,6 +80,7 @@ All tools come from the Nix dev shell (`flake.nix`).
 ```sh
 nix develop -c just check       # cargo fmt --check, clippy -D warnings, tests
 nix develop -c just test        # tests only
+nix develop -c just bless       # rewrite the snapshots in testdata/golden/text
 ```
 
 The crate depends on no other Paperust repository, so it builds on its own without the sibling
@@ -101,10 +102,11 @@ every pull request, on this checkout alone, without the sibling repositories.
 | `testdata/text/shaping_cases.bin` | `testdata/golden/text/thai.txt` | `ThaiClusterBuilder`, `ThaiWordBreak` | `tests/shaping.rs` |
 
 The cases are short lines, one per case: letters, lorem ipsum words and edge cases in several
-scripts, some with broken byte sequences. The goldens are frozen: they were made once by a C++ oracle on the code of
-[PapyriX](https://github.com/bigbag/papyrix-reader) (its program is in the history of this
+scripts, some with broken byte sequences. The goldens were first made by a C++ oracle on the code
+of [PapyriX](https://github.com/bigbag/papyrix-reader) (its program is in the history of this
 repository) and are now the project's own snapshots, with no generator in the tree (architecture
-review, D2). A change that alters the output updates them on purpose.
+review, D2). A change that alters the output updates them on purpose: `just bless` writes the
+current output over them.
 
 `src/nfc_table.rs` was generated once from `lib/Utf8/src/Utf8NfcTable.h` of PapyriX (the generator
 is in the history too) and is kept as code.

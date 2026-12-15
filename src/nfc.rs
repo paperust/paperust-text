@@ -49,7 +49,7 @@ fn is_combining_mark(cp: u32) -> bool {
 }
 
 /// Composes base letters with the combining marks that follow them, in place. Malformed UTF-8
-/// becomes `?`; text after a NUL byte is dropped.
+/// becomes `?`; a NUL byte is kept like any other character.
 pub fn normalize_nfc(text: &mut Vec<u8>) {
     if text.is_ascii() {
         return;
@@ -58,9 +58,6 @@ pub fn normalize_nfc(text: &mut Vec<u8>) {
     let mut pos = 0;
     while pos < text.len() {
         let cp = decode(text, &mut pos);
-        if cp == 0 {
-            break;
-        }
         if is_combining_mark(cp)
             && let Some(last) = composed.last_mut()
             && let Some(result) = compose(*last, cp)
@@ -103,6 +100,11 @@ mod tests {
     fn malformed_bytes_become_question_marks() {
         assert_eq!(normalized(b"\xC3 e\xCC\x81"), "? é".as_bytes());
         assert_eq!(normalized(b"\xED\xA0\x80"), b"???");
+    }
+
+    #[test]
+    fn a_nul_is_kept() {
+        assert_eq!(normalized(b"e\xCC\x81\0e\xCC\x81"), "é\0é".as_bytes());
     }
 
     #[test]
