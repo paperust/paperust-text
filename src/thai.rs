@@ -111,11 +111,11 @@ fn next(text: &[u8]) -> Option<(u32, &[u8])> {
     codepoints.next().map(|cp| (cp, codepoints.rest()))
 }
 
-/// Splits a text into clusters. A NUL byte ends the text, as in C.
+/// Splits a text into clusters. A NUL byte is a cluster of its own, like any non-Thai character.
 pub fn build_clusters(text: &[u8]) -> Vec<Cluster> {
     let mut clusters = Vec::new();
     let mut rest = text;
-    while rest.first().is_some_and(|byte| *byte != 0) {
+    while !rest.is_empty() {
         let (cluster, after) = build_next_cluster(rest);
         rest = after;
         if !cluster.is_empty() {
@@ -212,7 +212,7 @@ pub fn build_next_cluster(text: &[u8]) -> (Cluster, &[u8]) {
 /// Byte offset of the end of the cluster that starts at `start`: a leading vowel with the
 /// character after it, then every mark and follow vowel. `start` itself at the end of the text.
 pub fn next_cluster_boundary(text: &[u8], start: usize) -> usize {
-    let Some(tail) = text.get(start..).filter(|tail| tail.first().is_some_and(|byte| *byte != 0)) else {
+    let Some(tail) = text.get(start..).filter(|tail| !tail.is_empty()) else {
         return start;
     };
     let Some((cp, mut rest)) = next(tail) else { return start };
@@ -249,8 +249,7 @@ pub const MAX_SEGMENTS: usize = 128;
 /// Splits a text into clusters and single whitespace characters, for line breaking. Only the
 /// first [`MAX_SEGMENT_TEXT_BYTES`] bytes and [`MAX_SEGMENTS`] segments are kept.
 pub fn segment_words(text: &[u8]) -> Vec<&[u8]> {
-    let end = text.iter().position(|byte| *byte == 0).unwrap_or(text.len()).min(MAX_SEGMENT_TEXT_BYTES);
-    let text = &text[..end];
+    let text = &text[..text.len().min(MAX_SEGMENT_TEXT_BYTES)];
     let mut segments = Vec::new();
     let mut offset = 0;
     while offset < text.len() && segments.len() < MAX_SEGMENTS {
@@ -324,6 +323,10 @@ mod tests {
     #[test]
     fn builds_clusters() {
         assert!(build_clusters(b"").is_empty());
+        let nul = build_clusters("ก\0ก".as_bytes());
+        assert_eq!(nul.len(), 3, "a NUL is a cluster, not the end");
+        assert_eq!(nul[1], [PositionedGlyph::plain(0)]);
+        assert_eq!(next_cluster_boundary(b"\0a", 0), 1);
 
         let clusters = build_clusters("ก".as_bytes());
         assert_eq!(clusters, [vec![PositionedGlyph::plain(0x0E01)]]);
@@ -370,6 +373,7 @@ mod tests {
     #[test]
     fn segments_words() {
         assert!(segment_words(b"").is_empty());
+        assert_eq!(segment_words(b"a\0b"), [b"a".as_slice(), b"\0", b"b"]);
         assert_eq!(segment_words("กา".as_bytes()), ["กา".as_bytes()]);
         assert_eq!(segment_words("ก า".as_bytes()), ["ก".as_bytes(), b" ", "า".as_bytes()]);
         let long = "ก".repeat(200);

@@ -13,3 +13,7 @@ check:
 test:
     cargo test --workspace
 
+# Rewrite the snapshots in testdata/golden/text from the current code.
+bless:
+    PAPERUST_BLESS=1 cargo test --workspace
+

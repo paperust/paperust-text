@@ -1,23 +1,19 @@
-//! Compares NFC normalisation with a frozen snapshot of the C++ firmware.
+//! Compares NFC normalisation with its snapshot.
+
+mod common;
 
 use paperust_text::normalize_nfc;
 
-fn testdata(path: &str) -> Vec<u8> {
-    let full = format!("{}/testdata/{path}", env!("CARGO_MANIFEST_DIR"));
-    std::fs::read(&full).unwrap_or_else(|error| panic!("cannot read {full}: {error}"))
-}
-
 #[test]
-fn normalisation_matches_cpp() {
-    let cases = testdata("text/nfc_cases.bin");
-    let golden = String::from_utf8(testdata("golden/text/nfc.txt")).unwrap();
-    let cases: Vec<&[u8]> = cases.strip_suffix(b"\n").unwrap().split(|byte| *byte == b'\n').collect();
-    let golden: Vec<&str> = golden.lines().collect();
-    assert_eq!(cases.len(), golden.len());
-    for (case, expected) in cases.iter().zip(golden) {
-        let mut text = case.to_vec();
-        normalize_nfc(&mut text);
-        let actual: String = text.iter().map(|byte| format!("{byte:02x}")).collect();
-        assert_eq!(actual, expected, "input {:?}", String::from_utf8_lossy(case));
-    }
+fn normalisation_matches_the_snapshot() {
+    let cases = common::cases("nfc_cases.bin");
+    let actual: Vec<String> = cases
+        .iter()
+        .map(|case| {
+            let mut text = case.clone();
+            normalize_nfc(&mut text);
+            text.iter().map(|byte| format!("{byte:02x}")).collect()
+        })
+        .collect();
+    common::assert_snapshot("nfc.txt", &cases, &actual);
 }

@@ -147,14 +147,11 @@ const fn bidi_mirror(cp: u32) -> u32 {
 
 /// The UTF-8 decoder of the C++ shaper, which differs from [`crate::Codepoints`]: a broken
 /// continuation skips the bytes read so far, and overlong forms and surrogates are accepted.
-/// The end of the slice acts as a NUL byte.
+/// A NUL is a code point like any other.
 fn decode(text: &[u8]) -> Vec<u32> {
     let mut codepoints = Vec::new();
     let mut at = 0;
     while let Some(&lead) = text.get(at) {
-        if lead == 0 {
-            break;
-        }
         let (mut cp, len) = match lead {
             0x00..=0x7F => (u32::from(lead), 1),
             _ if lead >> 5 == 0x6 => (u32::from(lead & 0x1F), 2),
@@ -183,10 +180,6 @@ fn decode(text: &[u8]) -> Vec<u32> {
             }
             None => {
                 at += len;
-                // A decoded NUL (an overlong form) ends the text, as in C.
-                if cp == 0 {
-                    break;
-                }
                 codepoints.push(cp);
             }
         }
@@ -442,12 +435,13 @@ mod tests {
 
     #[test]
     fn decodes_broken_bytes_as_cpp() {
-        // A broken continuation skips the bytes read so far; the end is a NUL.
+        // A broken continuation skips the bytes read so far; a NUL is decoded and passed.
         assert_eq!(decode(&[0xD8, 0x41]), [0xFFFD, 0x41]);
         assert_eq!(decode(&[0xE0, 0xB8, 0x41]), [0xFFFD, 0x41]);
         assert_eq!(decode(&[0xE0, 0xB8]), [0xFFFD]);
-        assert_eq!(decode(&[0xFF, 0x41, 0x00, 0x42]), [0xFFFD, 0x41]);
+        assert_eq!(decode(&[0xFF, 0x41, 0x00, 0x42]), [0xFFFD, 0x41, 0, 0x42]);
         // Overlong forms are accepted.
         assert_eq!(decode(&[0xC1, 0x81]), [0x41]);
+        assert_eq!(decode(&[0xC0, 0x80, 0x41]), [0, 0x41]);
     }
 }
