@@ -1,4 +1,4 @@
-//! Compares NFC normalisation with the C++ firmware (`just oracle text`).
+//! Compares NFC normalisation with a frozen snapshot of the C++ firmware.
 
 use paperust_text::normalize_nfc;
 
