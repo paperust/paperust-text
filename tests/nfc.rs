@@ -3,7 +3,7 @@
 use paperust_text::normalize_nfc;
 
 fn testdata(path: &str) -> Vec<u8> {
-    let full = format!("{}/../../testdata/{path}", env!("CARGO_MANIFEST_DIR"));
+    let full = format!("{}/testdata/{path}", env!("CARGO_MANIFEST_DIR"));
     std::fs::read(&full).unwrap_or_else(|error| panic!("cannot read {full}: {error}"))
 }
 

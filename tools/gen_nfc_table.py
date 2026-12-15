@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerates crates/paperust-text/src/nfc_table.rs from the C++ firmware's NFC table.
+"""Regenerates src/nfc_table.rs from the C++ firmware's NFC table.
 
     gen_nfc_table.py [PATH_TO_papyrix-reader]
 """
@@ -30,5 +30,5 @@ for start in range(0, len(entries), 4):
     row = " ".join("(0x%04X, 0x%04X, 0x%04X)," % tuple(int(value, 16) for value in entry) for entry in entries[start : start + 4])
     lines.append("    " + row)
 lines.append("];")
-(ROOT / "crates/paperust-text/src/nfc_table.rs").write_text("\n".join(lines) + "\n")
+(ROOT / "src/nfc_table.rs").write_text("\n".join(lines) + "\n")
 print(f"{len(entries)} entries")
