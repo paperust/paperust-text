@@ -1,4 +1,4 @@
-//! Compares Arabic and Thai shaping with the C++ firmware (`just oracle text`).
+//! Compares Arabic and Thai shaping with frozen snapshots of the C++ firmware.
 
 use paperust_text::{arabic, thai};
 
