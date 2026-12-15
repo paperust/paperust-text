@@ -145,12 +145,12 @@ mod tests {
 
     #[test]
     fn detects_the_language_of_a_sample() {
-        assert_eq!(detect_language("Жили-были дед да баба.".as_bytes()), Some("ru"));
-        assert_eq!(detect_language("Реве та стогне Дніпр широкий, їх є".as_bytes()), Some("uk"));
-        assert_eq!(detect_language(b"Once upon a time"), Some("en"));
-        assert_eq!(detect_language("Глава 1. Chapter One — дом, где жил кот".as_bytes()), Some("ru"));
+        assert_eq!(detect_language("Лорем-ипсум долор сит амет.".as_bytes()), Some("ru"));
+        assert_eq!(detect_language("Лорем іпсум долор сіт амет, їпсо є".as_bytes()), Some("uk"));
+        assert_eq!(detect_language(b"Lorem ipsum dolor"), Some("en"));
+        assert_eq!(detect_language("Лорем 1. Lorem Ipsum — долор, сит амет эт".as_bytes()), Some("ru"));
         assert_eq!(detect_language("1234 — !?".as_bytes()), None);
-        assert_eq!(detect_language("東京は日本の首都です".as_bytes()), None);
+        assert_eq!(detect_language("ロレムいぷさむ怒炉留しっと".as_bytes()), None);
         assert_eq!(detect_language(b""), None);
         assert_eq!(detect_language(&[0xFF, 0xFE, 0x80]), None, "broken bytes are not letters");
     }

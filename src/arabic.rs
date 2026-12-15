@@ -416,9 +416,9 @@ mod tests {
         let two = result.iter().position(|cp| *cp == u32::from(b'2')).unwrap();
         assert!(four < two);
 
-        let result = shape("لويس كارول (Lewis Carroll)");
+        let result = shape("لوريم إيبسوم (Lorem Ipsum)");
         let latin: String = result.iter().filter_map(|cp| char::from_u32(*cp)).filter(char::is_ascii).collect();
-        assert!(latin.contains("(Lewis Carroll)"), "{latin}");
+        assert!(latin.contains("(Lorem Ipsum)"), "{latin}");
     }
 
     #[test]
