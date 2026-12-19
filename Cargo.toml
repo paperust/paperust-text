@@ -1,6 +1,6 @@
 [package]
 name = "paperust-text"
-description = "UTF-8 decoding of untrusted book text, NFC composition, Arabic and Thai shaping for an e-reader"
+description = "UTF-8 decoding of untrusted book text, NFC composition, Arabic and Thai shaping, bidi and line breaking for an e-reader"
 keywords = ["utf-8", "unicode", "nfc", "arabic", "thai"]
 categories = ["text-processing", "encoding"]
 readme = "README.md"

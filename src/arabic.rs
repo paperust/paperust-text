@@ -187,6 +187,60 @@ fn decode(text: &[u8]) -> Vec<u32> {
     codepoints
 }
 
+/// The Lam-Alef ligatures and the contextual forms of the first `len` code points of `cps`, a
+/// text in logical order, in place, as [`shape_text`] picks them before it reorders; returns
+/// the length after (a ligature takes the place of a Lam and its Alef). Nothing is reordered
+/// or mirrored: a caller that resolves the direction itself (`crate::bidi`) does that.
+pub fn join_in_place(cps: &mut [u32], len: usize) -> usize {
+    let len = len.min(cps.len());
+    // Lam-Alef ligatures; `out` never passes `i`, so the letters ahead are still unread.
+    let (mut out, mut i) = (0, 0);
+    while i < len {
+        if cps[i] == 0x0644 && i + 1 < len {
+            let mut alef = i + 1;
+            while alef < len && is_diacritic(cps[alef]) {
+                alef += 1;
+            }
+            if alef < len {
+                let prev_joins = cps[..out]
+                    .iter()
+                    .rev()
+                    .map(|cp| joining_type(*cp))
+                    .find(|joining| *joining != JoiningType::Transparent)
+                    .is_some_and(joins_to_left);
+                if let Some(ligature) = lam_alef_ligature(cps[alef], prev_joins) {
+                    cps[out] = ligature;
+                    out += 1;
+                    for k in i + 1..alef {
+                        cps[out] = cps[k];
+                        out += 1;
+                    }
+                    i = alef + 1;
+                    continue;
+                }
+            }
+        }
+        cps[out] = cps[i];
+        out += 1;
+        i += 1;
+    }
+    // Contextual forms, from the joining types of the letters before they took their forms.
+    let mut prev: Option<JoiningType> = None;
+    for i in 0..out {
+        let cp = cps[i];
+        let joining = joining_type(cp);
+        if is_base_char(cp) {
+            let next =
+                cps[i + 1..out].iter().map(|cp| joining_type(*cp)).find(|joining| *joining != JoiningType::Transparent);
+            cps[i] = contextual_form(cp, prev.is_some_and(joins_to_left), next.is_some_and(joins_to_right));
+        }
+        if joining != JoiningType::Transparent {
+            prev = Some(joining);
+        }
+    }
+    out
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Direction {
     Ltr,
@@ -431,6 +485,31 @@ mod tests {
         let result = shape("ص۱۲");
         assert_eq!(&result[..2], [0x6F1, 0x6F2]);
         assert_eq!(shape("(Hi)"), [0x28, 0x48, 0x69, 0x29]);
+    }
+
+    /// Joining in place picks the forms of `shape_text`, in logical order.
+    #[test]
+    fn joins_in_place_as_shape_text() {
+        for text in ["ب", "با", "بسم", "لا", "بلا", "بَا", "لَا", "ء", "مرحبا بالعالم", "سلام", "AB", "ص١٢"]
+        {
+            let mut cps: Vec<u32> = text.chars().map(u32::from).collect();
+            let len = cps.len();
+            let len = join_in_place(&mut cps, len);
+            let mut visual = shape_text(text.as_bytes());
+            // Without digits or Latin, the visual order is the logical order reversed.
+            if text.chars().all(|ch| ('\u{600}'..='\u{6FF}').contains(&ch) && !ch.is_numeric() || ch == ' ') {
+                visual.reverse();
+                assert_eq!(cps[..len], visual[..], "{text}");
+            } else {
+                let mut sorted = cps[..len].to_vec();
+                sorted.sort_unstable();
+                visual.sort_unstable();
+                assert_eq!(sorted, visual, "{text}");
+            }
+        }
+        let mut cps = [0x0644, 0x0627, 0x0628];
+        assert_eq!(join_in_place(&mut cps, 2), 1, "only the first `len` are joined");
+        assert_eq!(cps[..1], [0xFEFB]);
     }
 
     #[test]

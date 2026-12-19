@@ -1,6 +1,6 @@
 # paperust-text
 
-UTF-8 decoding of untrusted text, NFC composition, Thai and Arabic shaping, and language detection for hyphenation.
+UTF-8 decoding of untrusted text, NFC composition, Thai and Arabic shaping, bidi and line breaking, and language detection for hyphenation.
 
 The lowest text layer of [Paperust](https://github.com/paperust/paperust), an independent firmware
 for Xteink e-paper readers. Book text is not guaranteed to be valid UTF-8, so every Paperust crate
@@ -22,13 +22,29 @@ composes the names of received files.
   Latin, Greek and Cyrillic, from a table of 782 pairs (`src/nfc_table.rs`, generated once
   from PapyriX). Malformed bytes become `?`; ASCII text is returned untouched.
 - `arabic`: joining types, contextual forms (isolated, final, initial, medial), Lam-Alef
-  ligatures, and `shape_text`, which returns the code points of a logical-order text in visual
-  order: left-to-right runs kept in order inside a right-to-left line, brackets mirrored in
-  right-to-left runs.
+  ligatures, `join_in_place`, which gives a logical-order text its forms and ligatures in place
+  for a caller that reorders it itself, and `shape_text`, which returns the code points of a
+  logical-order text in visual order: left-to-right runs kept in order inside a right-to-left
+  line, brackets mirrored in right-to-left runs (the shaping of layout version 3).
 - `thai`: character classes (`CharType`), grapheme clusters with mark offsets
   (`build_clusters`, `build_next_cluster`, `PositionedGlyph` with `x_offset`, `y_offset` and
-  `zero_advance`), cluster boundaries for line breaking (`next_cluster_boundary`) and
+  `zero_advance`; `next_glyphs` gives a cluster without an allocation, at most
+  `MAX_CLUSTER_GLYPHS`), cluster boundaries for line breaking (`next_cluster_boundary`) and
   `segment_words`, which splits a text into clusters and single whitespace characters.
+- `bidi`: a minimal Unicode bidirectional algorithm (UAX #9): the bidi class of every code point
+  from a compact table (`class`, `is_rtl`), the paragraph level from the first strong character
+  (`paragraph_level`), the weak, neutral and implicit rules and the separators of L1 (`resolve`,
+  `resolve_line`), the reordering of a line (`reorder`, rule L2, over any units: code points,
+  words, pieces of words) and mirrored brackets (`mirror`). A paragraph can be resolved a word at
+  a time: `summarize` gives what a word shows the words around it and `Context` what it sees of
+  them, which gives the levels of the whole paragraph. Left out: explicit embeddings, overrides
+  and isolates (ignored like boundary neutrals) and the bracket pairs of N0.
+- `linebreak`: minimal line breaking (UAX #14) inside words without spaces: `break_between`
+  finds the opportunities next to an ideographic character (Chinese, Japanese, Korean) less those
+  of kinsoku: no line starts with closing punctuation, a closing bracket, `!` or `?`, an infix
+  separator, a small kana, a prolonged sound or iteration mark, an ellipsis or a hyphen; no line
+  ends with opening punctuation; nothing breaks around quotation marks, glue or before a
+  combining mark (`class`, `is_ideographic`).
 - `Scripts::detect`: whether a text has Arabic or Thai letters, to choose the shaping path.
 - `detect_language`: a rough language guess for text without markup from its first
   `LANGUAGE_SAMPLE_BYTES` (4096) bytes: `ru` when Cyrillic letters outnumber Latin ones (`uk` when
@@ -42,6 +58,9 @@ composes the names of received files.
   `arabic`, `thai`) or `?` (`normalize_nfc`), never a panic. There is no `unwrap` on input.
 - `normalize_nfc` never makes the text longer than the input.
 - `detect_language` reads at most `LANGUAGE_SAMPLE_BYTES` (4096) bytes.
+- `bidi` and `linebreak` allocate nothing: `resolve` and `summarize` write a byte per code point
+  into a buffer of the caller (`text.len()` bytes are always enough) and return `None` when it is
+  too short; levels go up to 3; `reorder` works in place.
 - `thai::segment_words` looks at most at `MAX_SEGMENT_TEXT_BYTES` (511) bytes and returns at most
   `MAX_SEGMENTS` (128) segments, the sizes of the static buffers of the PapyriX code it is
   compared with.
@@ -71,6 +90,21 @@ let scripts = Scripts::detect(text);
 assert!(scripts.arabic && scripts.thai);
 let visual: Vec<u32> = arabic::shape_text(text);
 let clusters: Vec<thai::Cluster> = thai::build_clusters(text);
+
+// Bidi: a Hebrew word and a number in a right-to-left line, in visual order.
+use paperust_text::bidi;
+let line = "\u{05E9}\u{05DC}\u{05D5}\u{05DD} 42";
+let mut levels = vec![0; line.len()];
+let (level, count) = bidi::resolve_line(line.as_bytes(), None, &mut levels).unwrap();
+assert_eq!((level, &levels[..count]), (1, &[1, 1, 1, 1, 1, 2, 2][..]));
+let mut chars: Vec<char> = line.chars().collect();
+bidi::reorder(&mut levels[..count], &mut chars);
+assert_eq!(chars.iter().collect::<String>(), "42 \u{05DD}\u{05D5}\u{05DC}\u{05E9}");
+
+// Kinsoku: no line starts with the full stop.
+use paperust_text::linebreak::break_between;
+assert!(break_between(u32::from('本'), u32::from('語')));
+assert!(!break_between(u32::from('語'), u32::from('。')));
 ```
 
 ## Building and testing
