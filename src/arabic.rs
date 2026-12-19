@@ -187,28 +187,99 @@ fn decode(text: &[u8]) -> Vec<u32> {
     codepoints
 }
 
+/// Letters of Persian and Urdu beyond the Arabic letters of [`FORMS`], with their isolated,
+/// final, initial and medial presentation forms (0 for a form a right-joining letter lacks).
+/// Only [`join_in_place`] joins them; [`shape_text`] leaves them as they are, as the C++
+/// shaper did.
+const EXTRA_FORMS: [[u16; 5]; 13] = [
+    [0x0679, 0xFB66, 0xFB67, 0xFB68, 0xFB69],
+    [0x067E, 0xFB56, 0xFB57, 0xFB58, 0xFB59],
+    [0x0686, 0xFB7A, 0xFB7B, 0xFB7C, 0xFB7D],
+    [0x0688, 0xFB88, 0xFB89, 0x0000, 0x0000],
+    [0x0691, 0xFB8C, 0xFB8D, 0x0000, 0x0000],
+    [0x0698, 0xFB8A, 0xFB8B, 0x0000, 0x0000],
+    [0x06A9, 0xFB8E, 0xFB8F, 0xFB90, 0xFB91],
+    [0x06AF, 0xFB92, 0xFB93, 0xFB94, 0xFB95],
+    [0x06BA, 0xFB9E, 0xFB9F, 0x0000, 0x0000],
+    [0x06BE, 0xFBAA, 0xFBAB, 0xFBAC, 0xFBAD],
+    [0x06C1, 0xFBA6, 0xFBA7, 0xFBA8, 0xFBA9],
+    [0x06CC, 0xFBFC, 0xFBFD, 0xFBFE, 0xFBFF],
+    [0x06D2, 0xFBAE, 0xFBAF, 0x0000, 0x0000],
+];
+
+/// The marks that do not break joining, for [`join_in_place`]: the harakat and the Quranic
+/// marks.
+const fn is_transparent(cp: u32) -> bool {
+    is_diacritic(cp)
+        || matches!(cp, 0x0610..=0x061A | 0x06D6..=0x06DC | 0x06DF..=0x06E4 | 0x06E7..=0x06E8 | 0x06EA..=0x06ED)
+}
+
+/// The presentation forms of a letter, isolated, final, initial and medial.
+fn forms_of(cp: u32) -> Option<[u16; 4]> {
+    FORMS
+        .iter()
+        .chain(&EXTRA_FORMS)
+        .find(|entry| u32::from(entry[0]) == cp)
+        .map(|entry| [entry[1], entry[2], entry[3], entry[4]])
+}
+
+/// Whether `cp` is a letter whose presentation forms the font has, all of them.
+fn has_forms(cp: u32, has: &dyn Fn(u32) -> bool) -> bool {
+    forms_of(cp).is_some_and(|forms| forms.iter().filter(|form| **form != 0).all(|form| has(u32::from(*form))))
+}
+
+/// How a letter joins in [`join_in_place`] with a font that has the glyphs `has` says it has: a
+/// letter whose presentation forms the font lacks (any of them) joins nothing, so that it is
+/// drawn as the letter itself and its neighbours do not reach for it.
+fn joining_with(cp: u32, has: &dyn Fn(u32) -> bool) -> JoiningType {
+    if is_transparent(cp) {
+        return JoiningType::Transparent;
+    }
+    if matches!(cp, 0xFEF5..=0xFEFC) {
+        return JoiningType::RightJoining;
+    }
+    if !has_forms(cp, has) {
+        return JoiningType::NonJoining;
+    }
+    let Some(forms) = forms_of(cp) else { return JoiningType::NonJoining };
+    if is_base_char(cp) || cp == 0x0640 {
+        return joining_type(cp);
+    }
+    if forms[2] != 0 { JoiningType::DualJoining } else { JoiningType::RightJoining }
+}
+
 /// The Lam-Alef ligatures and the contextual forms of the first `len` code points of `cps`, a
 /// text in logical order, in place, as [`shape_text`] picks them before it reorders; returns
 /// the length after (a ligature takes the place of a Lam and its Alef). Nothing is reordered
-/// or mirrored: a caller that resolves the direction itself (`crate::bidi`) does that.
+/// or mirrored: a caller that resolves the direction itself (`crate::bidi`) does that. Joins
+/// with every presentation form; [`join_in_place_with`] with those of a font.
 pub fn join_in_place(cps: &mut [u32], len: usize) -> usize {
+    join_in_place_with(cps, len, &|_| true)
+}
+
+/// [`join_in_place`] with a font that has the glyphs `has` says it has: a letter whose forms
+/// the font lacks stays itself and joins nothing, and Lam and Alef stay apart when the font
+/// lacks their ligature. Besides the letters of Arabic, those of Persian and Urdu join
+/// (Peh, Tcheh, Jeh, Keheh, Gaf, Farsi Yeh, Tteh, Ddal, Rreh, Noon Ghunna, Heh Doachashmee,
+/// Heh Goal, Yeh Barree), and the Quranic marks are transparent like the harakat.
+pub fn join_in_place_with(cps: &mut [u32], len: usize, has: &dyn Fn(u32) -> bool) -> usize {
     let len = len.min(cps.len());
     // Lam-Alef ligatures; `out` never passes `i`, so the letters ahead are still unread.
     let (mut out, mut i) = (0, 0);
     while i < len {
-        if cps[i] == 0x0644 && i + 1 < len {
+        if cps[i] == 0x0644 && i + 1 < len && joining_with(0x0644, has) != JoiningType::NonJoining {
             let mut alef = i + 1;
-            while alef < len && is_diacritic(cps[alef]) {
+            while alef < len && is_transparent(cps[alef]) {
                 alef += 1;
             }
             if alef < len {
                 let prev_joins = cps[..out]
                     .iter()
                     .rev()
-                    .map(|cp| joining_type(*cp))
+                    .map(|cp| joining_with(*cp, has))
                     .find(|joining| *joining != JoiningType::Transparent)
                     .is_some_and(joins_to_left);
-                if let Some(ligature) = lam_alef_ligature(cps[alef], prev_joins) {
+                if let Some(ligature) = lam_alef_ligature(cps[alef], prev_joins).filter(|ligature| has(*ligature)) {
                     cps[out] = ligature;
                     out += 1;
                     for k in i + 1..alef {
@@ -228,17 +299,36 @@ pub fn join_in_place(cps: &mut [u32], len: usize) -> usize {
     let mut prev: Option<JoiningType> = None;
     for i in 0..out {
         let cp = cps[i];
-        let joining = joining_type(cp);
-        if is_base_char(cp) {
-            let next =
-                cps[i + 1..out].iter().map(|cp| joining_type(*cp)).find(|joining| *joining != JoiningType::Transparent);
-            cps[i] = contextual_form(cp, prev.is_some_and(joins_to_left), next.is_some_and(joins_to_right));
+        let joining = joining_with(cp, has);
+        if has_forms(cp, has) {
+            let next = cps[i + 1..out]
+                .iter()
+                .map(|cp| joining_with(*cp, has))
+                .find(|joining| *joining != JoiningType::Transparent);
+            cps[i] = form_with(cp, prev.is_some_and(joins_to_left), next.is_some_and(joins_to_right));
         }
         if joining != JoiningType::Transparent {
             prev = Some(joining);
         }
     }
     out
+}
+
+/// [`contextual_form`] over the letters of [`FORMS`] and [`EXTRA_FORMS`].
+fn form_with(cp: u32, prev_joins: bool, next_joins: bool) -> u32 {
+    let Some([isolated, final_, initial, medial]) = forms_of(cp) else { return cp };
+    let form = if prev_joins && next_joins && medial != 0 {
+        medial
+    } else if prev_joins && final_ != 0 {
+        final_
+    } else if next_joins && initial != 0 {
+        initial
+    } else if isolated != 0 {
+        isolated
+    } else {
+        return cp;
+    };
+    u32::from(form)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -510,6 +600,37 @@ mod tests {
         let mut cps = [0x0644, 0x0627, 0x0628];
         assert_eq!(join_in_place(&mut cps, 2), 1, "only the first `len` are joined");
         assert_eq!(cps[..1], [0xFEFB]);
+    }
+
+    fn joined(text: &str, has: &dyn Fn(u32) -> bool) -> Vec<u32> {
+        let mut cps: Vec<u32> = text.chars().map(u32::from).collect();
+        let count = cps.len();
+        let len = join_in_place_with(&mut cps, count, has);
+        cps.truncate(len);
+        cps
+    }
+
+    #[test]
+    fn joins_persian_and_urdu_letters() {
+        // Peh, Keheh, Farsi Yeh: initial, medial, final.
+        assert_eq!(joined("پکی", &|_| true), [0xFB58, 0xFB91, 0xFBFD]);
+        // Jeh joins only the letter before it; Beh after it is initial again.
+        assert_eq!(joined("بژب", &|_| true), [0xFE91, 0xFB8B, 0xFE8F]);
+        // The harakat and the Quranic marks do not break joining.
+        assert_eq!(joined("ب\u{064E}\u{06E1}ب", &|_| true), [0xFE91, 0x064E, 0x06E1, 0xFE90]);
+    }
+
+    #[test]
+    fn a_font_without_the_forms_keeps_the_letters() {
+        // The built-in faces have the forms of Arabic (FE70 to FEFC) but none of Persian.
+        let arabic_only = |cp: u32| !(0xFB50..=0xFDFF).contains(&cp);
+        // Peh stays itself, and the letters around it do not join it.
+        assert_eq!(joined("بپب", &arabic_only), [0xFE8F, 0x067E, 0xFE8F]);
+        // No forms at all: every letter as it is, and Lam and Alef apart.
+        assert_eq!(joined("سلام", &|cp: u32| cp < 0xFB00), [0x0633, 0x0644, 0x0627, 0x0645]);
+        // Without the ligature only, Lam and Alef take their forms.
+        let no_ligature = |cp: u32| !(0xFEF5..=0xFEFC).contains(&cp);
+        assert_eq!(joined("لا", &no_ligature), [0xFEDF, 0xFE8E]);
     }
 
     #[test]

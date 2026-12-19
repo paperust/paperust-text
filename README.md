@@ -23,7 +23,9 @@ composes the names of received files.
   from PapyriX). Malformed bytes become `?`; ASCII text is returned untouched.
 - `arabic`: joining types, contextual forms (isolated, final, initial, medial), Lam-Alef
   ligatures, `join_in_place`, which gives a logical-order text its forms and ligatures in place
-  for a caller that reorders it itself, and `shape_text`, which returns the code points of a
+  for a caller that reorders it itself (`join_in_place_with` with the glyphs of a font: a letter
+  whose forms the font lacks stays itself and joins nothing; it also joins the letters of
+  Persian and Urdu, and the Quranic marks are transparent), and `shape_text`, which returns the code points of a
   logical-order text in visual order: left-to-right runs kept in order inside a right-to-left
   line, brackets mirrored in right-to-left runs (the shaping of layout version 3).
 - `thai`: character classes (`CharType`), grapheme clusters with mark offsets
@@ -37,14 +39,17 @@ composes the names of received files.
   `resolve_line`), the reordering of a line (`reorder`, rule L2, over any units: code points,
   words, pieces of words) and mirrored brackets (`mirror`). A paragraph can be resolved a word at
   a time: `summarize` gives what a word shows the words around it and `Context` what it sees of
-  them, which gives the levels of the whole paragraph. Left out: explicit embeddings, overrides
-  and isolates (ignored like boundary neutrals) and the bracket pairs of N0.
+  them, which gives the levels of the whole paragraph. Boundary neutrals are removed for the
+  rules (X9) and take the level before them; white space before a tab takes the paragraph's
+  level. Left out: explicit embeddings, overrides and isolates (removed like boundary
+  neutrals) and the bracket pairs of N0.
 - `linebreak`: minimal line breaking (UAX #14) inside words without spaces: `break_between`
   finds the opportunities next to an ideographic character (Chinese, Japanese, Korean) less those
   of kinsoku: no line starts with closing punctuation, a closing bracket, `!` or `?`, an infix
   separator, a small kana, a prolonged sound or iteration mark, an ellipsis or a hyphen; no line
-  ends with opening punctuation; nothing breaks around quotation marks, glue or before a
-  combining mark (`class`, `is_ideographic`).
+  ends with opening punctuation; nothing breaks around quotation marks, glue, a zero-width
+  joiner or before a combining mark or variation selector; a number keeps its digits, prefix
+  and postfix together (fullwidth `１２`, `５０％`, `＄５`) (`class`, `is_ideographic`).
 - `Scripts::detect`: whether a text has Arabic or Thai letters, to choose the shaping path.
 - `detect_language`: a rough language guess for text without markup from its first
   `LANGUAGE_SAMPLE_BYTES` (4096) bytes: `ru` when Cyrillic letters outnumber Latin ones (`uk` when
