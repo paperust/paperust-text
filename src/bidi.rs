@@ -11,8 +11,9 @@
 //! nearest strong direction.
 //!
 //! What it leaves out: the explicit embeddings, overrides and isolates (U+202A to U+202E, U+2066
-//! to U+2069) are ignored like the boundary neutrals, so a paragraph is one isolating run sequence
-//! at its own level; the bracket pairs of N0 are resolved as other neutrals; levels go up to 3.
+//! to U+2069) are removed like the boundary neutrals (X9), so a paragraph is one isolating run
+//! sequence at its own level; the bracket pairs of N0 are resolved as other neutrals; levels go
+//! up to 2.
 
 use crate::Codepoints;
 
@@ -263,6 +264,9 @@ pub fn paragraph_level(text: &[u8]) -> Option<u8> {
 /// ([`Summary::after`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Context {
+    /// The piece starts the paragraph: a mark at its start takes the paragraph's direction
+    /// (W1, sos); otherwise it follows a space and is neutral.
+    pub start: bool,
     /// The last strong class before the piece, L, R or AL (rules W2 and W7).
     pub strong: BidiClass,
     /// The direction of the last character before the piece that is not neutral once the weak
@@ -276,7 +280,7 @@ impl Context {
     /// A whole paragraph of a level: its direction at both ends.
     pub const fn paragraph(level: u8) -> Self {
         let dir = Dir::of_level(level);
-        Self { strong: dir.strong(), before: dir, after: dir }
+        Self { start: true, strong: dir.strong(), before: dir, after: dir }
     }
 }
 
@@ -299,28 +303,49 @@ impl Summary {
     }
 }
 
-/// The classes of the code points of `text` into `classes`, after the weak rules W1 to W7, and
-/// their count; `None` when `classes` is shorter than the count. The last strong class before
-/// the text is `strong`.
-fn weak_classes(text: &[u8], strong: BidiClass, classes: &mut [u8]) -> Option<(usize, Option<BidiClass>)> {
+/// The classes of the code points of `text` after the weak rules W1 to W7, without the
+/// boundary neutrals (X9): they are `classes[offset..count]`, `count` being the number of code
+/// points and `offset` that of the boundary neutrals; `None` when `classes` is shorter than the
+/// count. The last strong class before the text is `strong`; `start`: the text starts the
+/// paragraph, whose direction `strong` then is (sos).
+fn weak_classes(
+    text: &[u8],
+    strong: BidiClass,
+    start: bool,
+    classes: &mut [u8],
+) -> Option<(usize, usize, Option<BidiClass>)> {
     let mut count = 0;
     for cp in Codepoints::new(text) {
         *classes.get_mut(count)? = class(cp) as u8;
         count += 1;
     }
-    let t = &mut classes[..count];
+    // X9: the boundary neutrals go; the others move to the end, in their order.
+    let mut kept = count;
+    for i in (0..count).rev() {
+        if classes[i] != BidiClass::BN as u8 {
+            kept -= 1;
+            classes[kept] = classes[i];
+        }
+    }
+    let offset = kept;
+    let t = &mut classes[offset..count];
+    let count_kept = t.len();
     let get = |t: &[u8], i: usize| BidiClass::from_u8(t[i]);
-    // W1: a mark (and a boundary neutral, left in place of X9) takes the class of the code
-    // point before it; at the start of the piece, a neutral's.
-    for i in 0..count {
-        if matches!(get(t, i), BidiClass::NSM | BidiClass::BN) {
-            t[i] = if i == 0 { BidiClass::ON as u8 } else { t[i - 1] };
+    // W1: a mark takes the class of the code point before it; at the start of the paragraph its
+    // direction (sos), at the start of another piece, after a space, a neutral's.
+    for i in 0..count_kept {
+        if get(t, i) == BidiClass::NSM {
+            t[i] = match i {
+                0 if start => strong as u8,
+                0 => BidiClass::ON as u8,
+                _ => t[i - 1],
+            };
         }
     }
     // W2: a European number after an Arabic letter is an Arabic number.
     let mut last = strong;
     let mut last_strong = None;
-    for i in 0..count {
+    for i in 0..count_kept {
         match get(t, i) {
             class @ (BidiClass::L | BidiClass::R | BidiClass::AL) => {
                 last = class;
@@ -337,7 +362,7 @@ fn weak_classes(text: &[u8], strong: BidiClass, classes: &mut [u8]) -> Option<(u
         }
     }
     // W4: one separator between two numbers of a kind joins them.
-    for i in 1..count.saturating_sub(1) {
+    for i in 1..count_kept.saturating_sub(1) {
         let (before, here, after) = (get(t, i - 1), get(t, i), get(t, i + 1));
         let joined = match here {
             BidiClass::ES => before == BidiClass::EN && after == BidiClass::EN,
@@ -350,16 +375,17 @@ fn weak_classes(text: &[u8], strong: BidiClass, classes: &mut [u8]) -> Option<(u
     }
     // W5: terminators next to a European number are part of it.
     let mut i = 0;
-    while i < count {
+    while i < count_kept {
         if get(t, i) != BidiClass::ET {
             i += 1;
             continue;
         }
         let start = i;
-        while i < count && get(t, i) == BidiClass::ET {
+        while i < count_kept && get(t, i) == BidiClass::ET {
             i += 1;
         }
-        let touches = (start > 0 && get(t, start - 1) == BidiClass::EN) || (i < count && get(t, i) == BidiClass::EN);
+        let touches =
+            (start > 0 && get(t, start - 1) == BidiClass::EN) || (i < count_kept && get(t, i) == BidiClass::EN);
         if touches {
             t[start..i].fill(BidiClass::EN as u8);
         }
@@ -372,7 +398,7 @@ fn weak_classes(text: &[u8], strong: BidiClass, classes: &mut [u8]) -> Option<(u
     }
     // W7: a European number after left-to-right text is left to right.
     let mut last = if strong == BidiClass::L { BidiClass::L } else { BidiClass::R };
-    for i in 0..count {
+    for i in 0..count_kept {
         match get(t, i) {
             BidiClass::L => last = BidiClass::L,
             BidiClass::R => last = BidiClass::R,
@@ -380,15 +406,15 @@ fn weak_classes(text: &[u8], strong: BidiClass, classes: &mut [u8]) -> Option<(u
             _ => {}
         }
     }
-    Some((count, last_strong))
+    Some((count, offset, last_strong))
 }
 
 /// What a piece of a paragraph gives the pieces around it, the last strong class before it
 /// being `strong`; `scratch` takes a byte per code point (`text.len()` bytes are always
 /// enough). `None` when `scratch` is too short.
 pub fn summarize(text: &[u8], strong: BidiClass, scratch: &mut [u8]) -> Option<Summary> {
-    let (count, last_strong) = weak_classes(text, strong, scratch)?;
-    let t = &scratch[..count];
+    let (count, offset, last_strong) = weak_classes(text, strong, false, scratch)?;
+    let t = &scratch[offset..count];
     let direction = |class: &u8| BidiClass::from_u8(*class).direction();
     Some(Summary { first: t.iter().find_map(direction), last: t.iter().rev().find_map(direction), strong: last_strong })
 }
@@ -400,8 +426,9 @@ pub fn summarize(text: &[u8], strong: BidiClass, scratch: &mut [u8]) -> Option<S
 /// a line is the caller's ([`resolve_line`] gives it the paragraph's level too).
 pub fn resolve(text: &[u8], level: u8, context: &Context, levels: &mut [u8]) -> Option<usize> {
     let level = level.min(1);
-    let (count, _) = weak_classes(text, context.strong, levels)?;
-    let t = &mut levels[..count];
+    let (total, offset, _) = weak_classes(text, context.strong, context.start, levels)?;
+    let t = &mut levels[offset..total];
+    let count = t.len();
     let embedding = Dir::of_level(level);
     // N1 and N2: a run of neutrals between text of one direction takes it, otherwise the
     // paragraph's.
@@ -436,7 +463,34 @@ pub fn resolve(text: &[u8], level: u8, context: &Context, levels: &mut [u8]) -> 
         };
         *class = level + raise;
     }
-    Some(count)
+    // The boundary neutrals back in their places, at the level of the code point before them
+    // (the paragraph's at the start); the levels kept never move left of where they are read.
+    let (mut kept, mut previous) = (offset, level);
+    // L1: white space (and boundary neutrals) before a segment or paragraph separator takes the
+    // paragraph's level, as the separator does.
+    let mut spaces = None;
+    for (i, cp) in Codepoints::new(text).enumerate() {
+        let class = class(cp);
+        if class == BidiClass::BN {
+            levels[i] = previous;
+        } else {
+            levels[i] = levels[kept];
+            kept += 1;
+            previous = levels[i];
+        }
+        match class {
+            BidiClass::WS | BidiClass::BN => {
+                spaces.get_or_insert(i);
+            }
+            BidiClass::S | BidiClass::B => {
+                if let Some(first) = spaces.take() {
+                    levels[first..i].fill(level);
+                }
+            }
+            _ => spaces = None,
+        }
+    }
+    Some(total)
 }
 
 /// Resolves a whole line that is a paragraph of its own, of `level` or, with `None`, of the
@@ -642,6 +696,40 @@ mod tests {
         assert_eq!(resolve("אב".as_bytes(), 0, &Context::paragraph(0), &mut levels), Some(2));
         assert_eq!(levels, [1, 1]);
         assert_eq!(resolve(b"", 1, &Context::paragraph(1), &mut []), Some(0));
+    }
+
+    /// X9: a boundary neutral is not there for the weak rules, and takes the level of the code
+    /// point before it.
+    #[test]
+    fn boundary_neutrals_are_removed() {
+        let mut levels = [0; 16];
+        // The comma joins the numbers across the zero-width space (W4): all left to right.
+        assert_eq!(resolve("1,\u{200B}2".as_bytes(), 1, &Context::paragraph(1), &mut levels), Some(4));
+        assert_eq!(levels[..4], [2, 2, 2, 2]);
+        let mut levels = [0; 16];
+        assert_eq!(resolve("\u{200D}א".as_bytes(), 0, &Context::paragraph(0), &mut levels), Some(2));
+        assert_eq!(levels[..2], [0, 1], "a joiner at the start has the paragraph's level");
+    }
+
+    /// W1: a mark at the start of the paragraph takes its direction (sos); at the start of a
+    /// word after a space, a neutral's.
+    #[test]
+    fn a_mark_at_the_start_takes_the_paragraph_direction() {
+        let mut classes = [0; 8];
+        let (count, offset, _) = weak_classes("\u{05B8}a".as_bytes(), BidiClass::R, true, &mut classes).unwrap();
+        assert_eq!(classes[offset..count], [BidiClass::R as u8, BidiClass::L as u8]);
+        let (count, offset, _) = weak_classes("\u{05B8}a".as_bytes(), BidiClass::R, false, &mut classes).unwrap();
+        assert_eq!(classes[offset..count], [BidiClass::ON as u8, BidiClass::L as u8]);
+    }
+
+    /// L1: white space before a tab takes the paragraph's level.
+    #[test]
+    fn white_space_before_a_tab_takes_the_paragraph_level() {
+        let text = "אב ab \tcd";
+        let mut levels = [0; 32];
+        let (level, count) = resolve_line(text.as_bytes(), None, &mut levels).unwrap();
+        assert_eq!(level, 1);
+        assert_eq!(levels[..count], [1, 1, 1, 2, 2, 1, 1, 2, 2]);
     }
 
     #[test]

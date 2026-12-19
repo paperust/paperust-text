@@ -8,7 +8,9 @@
 //! exclamation or question mark, an infix separator, a small kana, a prolonged sound mark or an
 //! iteration mark (LB13, LB21: classes CL, CP, EX, IS, SY, NS, BA, HY, IN); no line ends with
 //! opening punctuation (LB14: OP); nothing breaks around quotation marks (LB19: QU), glue
-//! (LB11, LB12: GL, WJ) or before a combining mark (LB9: CM). The classes come from a compact
+//! (LB11, LB12: GL, WJ), a zero-width joiner (LB8a: ZWJ) or before a combining mark or a
+//! variation selector (LB9: CM); a number keeps its digits, prefix and postfix together, and a
+//! prefix the ideograph after it, a postfix the one before it (LB23a, LB25: NU, PR, PO). The classes come from a compact
 //! table of `LineBreak.txt`, with small kana as nonstarters (the strict line breaking of CSS).
 
 /// The line-breaking class of a code point (UAX #14, table 1), as far as [`break_between`]
@@ -51,6 +53,12 @@ pub enum BreakClass {
     CM,
     /// Numeric.
     NU,
+    /// Prefix numeric (currency signs before a number).
+    PR,
+    /// Postfix numeric (`%`, cents).
+    PO,
+    /// Zero-width joiner: nothing breaks around it.
+    ZWJ,
 }
 
 /// The code points of classes other than AL, as `(first, last, class)`, sorted and disjoint.
@@ -58,13 +66,13 @@ pub enum BreakClass {
 const RANGES: &[(u32, u32, BreakClass)] = {
     use BreakClass::*;
     &[
-        (0x0021, 0x0021, EX), (0x0022, 0x0022, QU), (0x0027, 0x0027, QU), (0x0028, 0x0028, OP),
+        (0x0021, 0x0021, EX), (0x0022, 0x0022, QU), (0x0024, 0x0024, PR), (0x0025, 0x0025, PO), (0x0027, 0x0027, QU), (0x0028, 0x0028, OP),
         (0x0029, 0x0029, CP), (0x002C, 0x002C, IS), (0x002D, 0x002D, HY), (0x002E, 0x002E, IS),
         (0x002F, 0x002F, SY), (0x0030, 0x0039, NU), (0x003A, 0x003B, IS), (0x003F, 0x003F, EX),
         (0x005B, 0x005B, OP), (0x005D, 0x005D, CP), (0x007B, 0x007B, OP), (0x007D, 0x007D, CL),
         (0x00A0, 0x00A0, GL), (0x00A1, 0x00A1, OP), (0x00AB, 0x00AB, QU), (0x00AD, 0x00AD, BA),
         (0x00BB, 0x00BB, QU), (0x00BF, 0x00BF, OP), (0x0300, 0x036F, CM),
-        (0x2007, 0x2007, GL), (0x200B, 0x200B, ZW), (0x2010, 0x2010, BA), (0x2011, 0x2011, GL),
+        (0x2007, 0x2007, GL), (0x200B, 0x200B, ZW), (0x200D, 0x200D, ZWJ), (0x2010, 0x2010, BA), (0x2011, 0x2011, GL),
         (0x2012, 0x2013, BA), (0x2018, 0x2019, QU), (0x201B, 0x201D, QU), (0x201F, 0x201F, QU),
         (0x2024, 0x2026, IN), (0x2027, 0x2027, BA), (0x202F, 0x202F, GL), (0x2039, 0x203A, QU),
         (0x203C, 0x203D, NS), (0x2047, 0x2049, NS), (0x2060, 0x2060, WJ), (0x20D0, 0x20FF, CM),
@@ -90,16 +98,19 @@ const RANGES: &[(u32, u32, BreakClass)] = {
         (0x30E8, 0x30ED, ID), (0x30EE, 0x30EE, NS), (0x30EF, 0x30F4, ID), (0x30F5, 0x30F6, NS),
         (0x30F7, 0x30FA, ID), (0x30FB, 0x30FE, NS), (0x30FF, 0x31EF, ID), (0x31F0, 0x31FF, NS),
         (0x3200, 0x4DBF, ID), (0x4DC0, 0x4DFF, AL), (0x4E00, 0x9FFF, ID), (0xA000, 0xA4CF, ID),
-        (0xAC00, 0xD7AF, ID), (0xF900, 0xFAFF, ID), (0xFE30, 0xFE4F, ID), (0xFE50, 0xFE50, CL),
+        (0xAC00, 0xD7AF, ID), (0xF900, 0xFAFF, ID), (0xFE00, 0xFE0F, CM), (0xFE30, 0xFE4F, ID), (0xFE50, 0xFE50, CL),
         (0xFE52, 0xFE52, CL), (0xFE54, 0xFE55, NS), (0xFE56, 0xFE57, EX), (0xFEFF, 0xFEFF, WJ),
-        (0xFF01, 0xFF01, EX), (0xFF02, 0xFF07, ID), (0xFF08, 0xFF08, OP), (0xFF09, 0xFF09, CP),
+        (0xFF01, 0xFF01, EX), (0xFF02, 0xFF03, ID), (0xFF04, 0xFF04, PR), (0xFF05, 0xFF05, PO),
+        (0xFF06, 0xFF07, ID), (0xFF08, 0xFF08, OP), (0xFF09, 0xFF09, CP),
         (0xFF0A, 0xFF0B, ID), (0xFF0C, 0xFF0C, CL), (0xFF0D, 0xFF0D, ID), (0xFF0E, 0xFF0E, CL),
-        (0xFF0F, 0xFF19, ID), (0xFF1A, 0xFF1B, NS), (0xFF1C, 0xFF1E, ID), (0xFF1F, 0xFF1F, EX),
+        (0xFF0F, 0xFF0F, ID), (0xFF10, 0xFF19, NU), (0xFF1A, 0xFF1B, NS), (0xFF1C, 0xFF1E, ID), (0xFF1F, 0xFF1F, EX),
         (0xFF20, 0xFF3A, ID), (0xFF3B, 0xFF3B, OP), (0xFF3C, 0xFF3C, ID), (0xFF3D, 0xFF3D, CP),
         (0xFF3E, 0xFF5A, ID), (0xFF5B, 0xFF5B, OP), (0xFF5C, 0xFF5C, ID), (0xFF5D, 0xFF5D, CL),
         (0xFF5E, 0xFF5E, ID), (0xFF5F, 0xFF5F, OP), (0xFF60, 0xFF61, CL), (0xFF62, 0xFF62, OP),
-        (0xFF63, 0xFF64, CL), (0xFF65, 0xFF65, NS), (0xFF66, 0xFF66, AL), (0xFF67, 0xFF70, NS),
-        (0xFF9E, 0xFF9F, NS), (0xFFE0, 0xFFEF, ID), (0x1F000, 0x1FAFF, ID), (0x20000, 0x3FFFD, ID),
+        (0xFF63, 0xFF64, CL), (0xFF65, 0xFF65, NS), (0xFF66, 0xFF66, ID), (0xFF67, 0xFF70, NS),
+        (0xFF71, 0xFF9D, ID), (0xFF9E, 0xFF9F, NS), (0xFFE0, 0xFFE0, PO), (0xFFE1, 0xFFE1, PR),
+        (0xFFE2, 0xFFE4, ID), (0xFFE5, 0xFFE6, PR), (0xFFE7, 0xFFEF, ID), (0x1F000, 0x1FAFF, ID), (0x20000, 0x3FFFD, ID),
+        (0xE0100, 0xE01EF, CM),
     ]
 };
 
@@ -121,7 +132,14 @@ pub fn class(cp: u32) -> BreakClass {
 pub fn break_between(before: u32, after: u32) -> bool {
     use BreakClass::*;
     let (b, a) = (class(before), class(after));
-    if a == CM {
+    // LB8a, LB9: nothing breaks before a mark or a joiner, nor after a joiner.
+    if matches!(a, CM | ZWJ) || b == ZWJ {
+        return false;
+    }
+    // LB23a, LB25: a number stays with its digits, its prefix and its postfix, and a prefix
+    // with the ideograph after it, a postfix with the one before it.
+    let numeric = |class| matches!(class, NU | PR | PO);
+    if (numeric(b) && numeric(a)) || (b == PR && a == ID) || (b == ID && a == PO) {
         return false;
     }
     if b == ZW {
@@ -194,6 +212,25 @@ mod tests {
         assert_eq!(pieces("語\u{2060}語"), ["語\u{2060}語"]);
         assert_eq!(pieces("語\u{301}語"), ["語\u{301}", "語"]);
         assert_eq!(pieces("a\u{200b}b"), ["a\u{200b}", "b"]);
+    }
+
+    #[test]
+    fn numbers_hold_together() {
+        assert_eq!(pieces("日１２月"), ["日", "１２", "月"]);
+        assert_eq!(pieces("率５０％増"), ["率", "５０％", "増"]);
+        assert_eq!(pieces("価＄５円"), ["価", "＄５", "円"]);
+        assert_eq!(pieces("￥語"), ["￥語"], "a prefix stays with the ideograph after it");
+        assert_eq!(pieces("語％"), ["語％"], "a postfix stays with the ideograph before it");
+    }
+
+    #[test]
+    fn joiners_selectors_and_halfwidth_kana() {
+        assert_eq!(pieces("語\u{200d}語"), ["語\u{200d}語"]);
+        assert_eq!(pieces("葛\u{e0100}語"), ["葛\u{e0100}", "語"], "an ideographic variation selector is a mark");
+        assert_eq!(pieces("葛\u{fe00}語"), ["葛\u{fe00}", "語"]);
+        assert_eq!(pieces("ｱｲｳ"), ["ｱ", "ｲ", "ｳ"]);
+        assert_eq!(pieces("ｶｯﾀ"), ["ｶｯ", "ﾀ"], "a halfwidth small kana starts no line");
+        assert_eq!(pieces("ﾀﾞﾀ"), ["ﾀﾞ", "ﾀ"]);
     }
 
     #[test]
