@@ -4,6 +4,8 @@
 //! sequences the same way as the C++ firmware. Layout parity depends on this.
 
 pub mod arabic;
+pub mod bidi;
+pub mod linebreak;
 mod nfc;
 mod nfc_table;
 pub mod thai;

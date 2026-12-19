@@ -127,9 +127,52 @@ pub fn build_clusters(text: &[u8]) -> Vec<Cluster> {
 
 /// Builds the cluster at the start of a text and returns it with the bytes after it.
 pub fn build_next_cluster(text: &[u8]) -> (Cluster, &[u8]) {
-    let Some((first, after_first)) = next(text) else { return (Vec::new(), text) };
+    let (glyphs, rest) = next_glyphs(text);
+    (glyphs.to_vec(), rest)
+}
+
+/// Most glyphs of a cluster: a leading vowel, a consonant, four marks and a follow vowel.
+pub const MAX_CLUSTER_GLYPHS: usize = 7;
+
+/// The glyphs of a cluster without an allocation, as [`next_glyphs`] gives them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Glyphs {
+    glyphs: [PositionedGlyph; MAX_CLUSTER_GLYPHS],
+    len: u8,
+}
+
+impl Glyphs {
+    const EMPTY: Self = Self { glyphs: [PositionedGlyph::plain(0); MAX_CLUSTER_GLYPHS], len: 0 };
+
+    fn one(glyph: PositionedGlyph) -> Self {
+        let mut glyphs = Self::EMPTY;
+        glyphs.push(glyph);
+        glyphs
+    }
+
+    fn push(&mut self, glyph: PositionedGlyph) {
+        // At most one glyph per slot of the cluster, so never more than the array holds.
+        if let Some(slot) = self.glyphs.get_mut(usize::from(self.len)) {
+            *slot = glyph;
+            self.len += 1;
+        }
+    }
+}
+
+impl std::ops::Deref for Glyphs {
+    type Target = [PositionedGlyph];
+
+    fn deref(&self) -> &[PositionedGlyph] {
+        &self.glyphs[..usize::from(self.len)]
+    }
+}
+
+/// [`build_next_cluster`] without an allocation: the glyphs of the cluster at the start of a
+/// text, and the bytes after it.
+pub fn next_glyphs(text: &[u8]) -> (Glyphs, &[u8]) {
+    let Some((first, after_first)) = next(text) else { return (Glyphs::EMPTY, text) };
     if !is_thai_codepoint(first) {
-        return (vec![PositionedGlyph::plain(first)], after_first);
+        return (Glyphs::one(PositionedGlyph::plain(first)), after_first);
     }
 
     let (mut leading, mut base, mut above, mut below, mut tone, mut follow, mut thanthakhat) = (0, 0, 0, 0, 0, 0, 0);
@@ -162,7 +205,7 @@ pub fn build_next_cluster(text: &[u8]) -> (Cluster, &[u8]) {
             CharType::Digit | CharType::Symbol => {
                 if leading == 0 && base == 0 {
                     // A digit or a symbol is a cluster of its own.
-                    return (vec![PositionedGlyph::plain(cp)], after);
+                    return (Glyphs::one(PositionedGlyph::plain(cp)), after);
                 }
                 break;
             }
@@ -175,7 +218,7 @@ pub fn build_next_cluster(text: &[u8]) -> (Cluster, &[u8]) {
         rest = after;
     }
 
-    let mut cluster = Vec::new();
+    let mut cluster = Glyphs::EMPTY;
     if leading != 0 {
         cluster.push(PositionedGlyph::plain(leading));
     }
