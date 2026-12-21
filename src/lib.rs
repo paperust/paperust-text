@@ -8,6 +8,7 @@ pub mod bidi;
 pub mod linebreak;
 mod nfc;
 mod nfc_table;
+pub mod search;
 pub mod thai;
 
 pub use nfc::normalize_nfc;

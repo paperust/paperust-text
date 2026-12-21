@@ -1,6 +1,6 @@
 # paperust-text
 
-UTF-8 decoding of untrusted text, NFC composition, Thai and Arabic shaping, bidi and line breaking, and language detection for hyphenation.
+UTF-8 decoding of untrusted text, NFC composition, Thai and Arabic shaping, bidi and line breaking, search without case or diacritics, and language detection for hyphenation.
 
 The lowest text layer of [Paperust](https://github.com/paperust/paperust), an independent firmware
 for Xteink e-paper readers. Book text is not guaranteed to be valid UTF-8, so every Paperust crate
@@ -50,6 +50,19 @@ composes the names of received files.
   ends with opening punctuation; nothing breaks around quotation marks, glue, a zero-width
   joiner or before a combining mark or variation selector; a number keeps its digits, prefix
   and postfix together (fullwidth `１２`, `５０％`, `＄５`) (`class`, `is_ideographic`).
+- `search`: finding a text as a reader means it. `fold` gives what a code point is to a search:
+  ignored (soft hyphen, zero-width characters, combining marks, controls), white space (NBSP and
+  the other spaces among it), or one to three code points in lower case without diacritics
+  (Latin-1, Latin Extended-A and the Romanian comma letters to their base letters, `æ`, `œ`,
+  `ß`, `ĳ` and the `ﬁ` ligatures spelled out, Greek without its accents, Cyrillic with `ё` as
+  `е`; curly apostrophes and Unicode hyphens as ASCII); other scripts compare as they are.
+  `Query::new` folds a text to search for once (white space runs as one space, at most
+  `MAX_QUERY_UNITS` units); `Matcher` takes the code points of a text one at a time with a
+  position of the caller's and reports each match by the positions of its first and last code
+  point, so a caller can feed it a stream (the words of a book across runs, lines and pages)
+  and give word gaps it has no code point for as `space`. `push_optional` takes a code point
+  that may or may not be in the text (a hyphen at a line end). `find_all` gives the matches in
+  a byte string. Matches are leftmost and do not overlap.
 - `Scripts::detect`: whether a text has Arabic or Thai letters, to choose the shaping path.
 - `detect_language`: a rough language guess for text without markup from its first
   `LANGUAGE_SAMPLE_BYTES` (4096) bytes: `ru` when Cyrillic letters outnumber Latin ones (`uk` when
@@ -66,6 +79,8 @@ composes the names of received files.
 - `bidi` and `linebreak` allocate nothing: `resolve` and `summarize` write a byte per code point
   into a buffer of the caller (`text.len()` bytes are always enough) and return `None` when it is
   too short; levels go up to 3; `reorder` works in place.
+- `search::Matcher` is shift-and over a bit per unit of the query: a constant cost per code
+  point whatever the text, a table for the query made once, and no allocation while it runs.
 - `thai::segment_words` looks at most at `MAX_SEGMENT_TEXT_BYTES` (511) bytes and returns at most
   `MAX_SEGMENTS` (128) segments, the sizes of the static buffers of the PapyriX code it is
   compared with.
@@ -105,6 +120,12 @@ assert_eq!((level, &levels[..count]), (1, &[1, 1, 1, 1, 1, 2, 2][..]));
 let mut chars: Vec<char> = line.chars().collect();
 bidi::reorder(&mut levels[..count], &mut chars);
 assert_eq!(chars.iter().collect::<String>(), "42 \u{05DD}\u{05D5}\u{05DC}\u{05E9}");
+
+// Search without case or diacritics, across a run of white space.
+use paperust_text::search::{Query, find_all};
+let query = Query::new("Ёлка зимой".as_bytes()).unwrap();
+let text = "Елка\u{A0} ЗИМОЙ".as_bytes();
+assert_eq!(find_all(&query, text), [0..text.len()]);
 
 // Kinsoku: no line starts with the full stop.
 use paperust_text::linebreak::break_between;
