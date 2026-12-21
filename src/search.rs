@@ -9,10 +9,10 @@
 //!
 //! A [`Query`] is folded once: its runs of white space are one space, and white space at either
 //! end goes. A [`Matcher`] then takes the code points of a text one at a time, each with a
-//! position of the caller's (a byte offset, a place in a book), folds them the same way and
-//! reports each match with the positions of its first and last code point. It keeps a bit per
-//! unit of the query (shift-and), so each code point costs the same whatever the text, and it
-//! allocates only when it is made. Matches do not overlap: after one, the next starts afresh.
+//! position of the caller's (any `Copy + Ord + Default` type: a byte offset, a place in a book),
+//! folds them the same way and reports each match with the positions of its first and last code
+//! point. It keeps a bit per unit of the query (shift-and), so each code point costs the same
+//! whatever the text, and it allocates only when it is made. Matches do not overlap: after one, the next starts afresh.
 //! Words cut at a line end are given back to the matcher whole by the caller; where the caller
 //! cannot tell whether a hyphen at a line end belongs to the word, [`Matcher::push_optional`]
 //! takes it as either.
@@ -205,13 +205,14 @@ pub struct Matcher<P> {
     last_bit: u64,
     /// Bit `i`: the units `0..=i` of the query match the text up to here.
     state: u64,
-    /// The position of the first code point of each partial match of `state`.
-    starts: [Option<P>; MAX_QUERY_UNITS],
+    /// The position of the first code point of each partial match of `state`: only those of
+    /// its bits mean anything.
+    starts: [P; MAX_QUERY_UNITS],
     /// The last unit was a space: the next space is the same run.
     in_space: bool,
 }
 
-impl<P: Copy + Ord> Matcher<P> {
+impl<P: Copy + Ord + Default> Matcher<P> {
     pub fn new(query: &Query) -> Self {
         let mut ascii = [0u64; 128];
         let mut others: Vec<(u32, u64)> = Vec::new();
@@ -227,7 +228,7 @@ impl<P: Copy + Ord> Matcher<P> {
         }
         // A query holds 1 to MAX_QUERY_UNITS units.
         let last_bit = 1u64 << (query.units.len().clamp(1, MAX_QUERY_UNITS) - 1);
-        Self { ascii, others, last_bit, state: 0, starts: [None; MAX_QUERY_UNITS], in_space: false }
+        Self { ascii, others, last_bit, state: 0, starts: [P::default(); MAX_QUERY_UNITS], in_space: false }
     }
 
     fn mask(&self, unit: u32) -> u64 {
@@ -245,12 +246,11 @@ impl<P: Copy + Ord> Matcher<P> {
         while bits != 0 {
             let index = 63 - bits.leading_zeros() as usize;
             bits &= !(1u64 << index);
-            let start = if index == 0 { Some(at) } else { self.starts[index - 1] };
-            self.starts[index] = match self.starts[index] {
-                // Both with and without the optional unit: the longer match.
-                Some(kept) if optional && self.state & (1u64 << index) != 0 => start.map(|start| start.min(kept)),
-                _ => start,
-            };
+            // Bit `index` of `next` needs bit `index - 1` of `state`, whose start is still the old.
+            let start = if index == 0 { at } else { self.starts[index - 1] };
+            // Both with and without the optional unit: the longer match.
+            let kept = optional && self.state & (1u64 << index) != 0;
+            self.starts[index] = if kept { start.min(self.starts[index]) } else { start };
         }
         self.state = if optional { self.state | next } else { next };
         if self.state & self.last_bit == 0 {
@@ -258,7 +258,7 @@ impl<P: Copy + Ord> Matcher<P> {
         }
         let first = self.starts[self.last_bit.trailing_zeros() as usize];
         self.state = 0;
-        first.map(|first| Found { first, last: at })
+        Some(Found { first, last: at })
     }
 
     /// Takes the code point `cp` of the text at `at`: the match that it ends, if any (of two
@@ -311,7 +311,7 @@ impl<P: Copy + Ord> Matcher<P> {
         if self.state == 0 {
             return None;
         }
-        self.starts[63 - self.state.leading_zeros() as usize]
+        Some(self.starts[63 - self.state.leading_zeros() as usize])
     }
 }
 
