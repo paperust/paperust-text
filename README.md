@@ -147,7 +147,7 @@ The crate depends on no other Paperust repository, so it builds on its own witho
 checkouts. If the shared Cargo configuration is installed as `.cargo/config.toml` in the parent
 directory, Cargo loads its patches, and every library repository must then be checked out next to
 this one. See [Development setup](https://github.com/paperust/paperust#development-setup) and
-[Library repositories](https://paperust-site.paperust.workers.dev/developers/building/#library-repositories).
+[Library repositories](https://paperust.com/developers/building/#library-repositories).
 The tests read only the data of this repository.
 
 CI (`.github/workflows/check.yaml`) runs `nix develop -c just check` on every push to `main` and
@@ -184,11 +184,11 @@ Used by [paperust-fonts](https://github.com/paperust/paperust-fonts),
 
 ## Documentation
 
-- [Architecture: repositories](https://paperust-site.paperust.workers.dev/developers/architecture/#repositories)
-- [Features: reading](https://paperust-site.paperust.workers.dev/features/#reading)
-- [Compared with other firmwares: book formats and layout](https://paperust-site.paperust.workers.dev/differences/#book-formats-and-layout)
-- [Verification: snapshots](https://paperust-site.paperust.workers.dev/developers/verification/#snapshots)
-- [Building: library repositories](https://paperust-site.paperust.workers.dev/developers/building/#library-repositories)
+- [Architecture: repositories](https://paperust.com/developers/architecture/#repositories)
+- [Features: reading](https://paperust.com/features/#reading)
+- [Compared with other firmwares: book formats and layout](https://paperust.com/differences/#book-formats-and-layout)
+- [Verification: snapshots](https://paperust.com/developers/verification/#snapshots)
+- [Building: library repositories](https://paperust.com/developers/building/#library-repositories)
 
 ## License
 
